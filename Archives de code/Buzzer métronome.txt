@@ -1,0 +1,87 @@
+#include <Arduino.h>
+
+#define PIN_NE555   8       
+#define PIN_BUZZER  2       
+
+#define BPM         120
+#define BIP_MS      20
+
+#define TIMEOUT_US  20000   
+#define ENVOI_MS    30
+
+volatile int  ticks_par_beat;
+volatile int  ticks_bip    = BIP_MS;
+volatile int  bip_compteur = 0;
+volatile bool bip_actif    = false;
+volatile bool beat_flag    = false;
+
+unsigned long dernier_envoi = 0;
+
+void configurer_timer1() {
+  cli();
+  TCCR1A = 0;
+  TCCR1B = 0;
+  TCNT1  = 0;
+  TCCR1B |= (1 << WGM12);
+  TCCR1B |= (1 << CS11) | (1 << CS10);
+  OCR1A   = 249;
+  TIMSK1 |= (1 << OCIE1A);
+  sei();
+}
+
+ISR(TIMER1_COMPA_vect) {
+  bip_compteur++;
+
+  if (bip_compteur >= ticks_par_beat) {
+    bip_compteur = 0;
+    beat_flag    = true;
+    bip_actif    = true;
+    PORTD |= (1 << PD2);    
+  }
+
+  if (bip_actif && bip_compteur >= ticks_bip) {
+    bip_actif = false;
+    PORTD &= ~(1 << PD2);   
+  }
+}
+
+void setup() {
+  Serial.begin(9600);       
+  pinMode(PIN_NE555,  INPUT);
+  pinMode(PIN_BUZZER, OUTPUT);
+  PORTD &= ~(1 << PD2);    
+
+  ticks_par_beat = (int)(60000.0 / BPM);
+
+  configurer_timer1();
+  Serial.println("STOP");
+}
+
+void loop() {
+
+  if (beat_flag) {
+    beat_flag = false;
+    Serial.println("BEAT");
+  }
+
+  if (millis() - dernier_envoi >= ENVOI_MS) {
+    dernier_envoi = millis();
+
+    unsigned long h = pulseIn(PIN_NE555, HIGH, TIMEOUT_US);
+    unsigned long l = pulseIn(PIN_NE555, LOW,  TIMEOUT_US);
+
+    if (h > 0 && l > 0) {
+      unsigned long periode = h + l;
+      long freq = 1000000L / periode;
+
+      if (freq >= 200 && freq <= 1100) {
+        Serial.print("F:");
+        Serial.println(freq);
+      } else {
+        Serial.println("STOP");
+      }
+    } else {
+      Serial.println("STOP");
+    }
+  }
+}
